@@ -513,9 +513,10 @@ wheels = [
 
 [[package]]
 name = "pychpp"
-version = "0.6.1"
+version = "0.6.2"
 source = { editable = "." }
 dependencies = [
+    { name = "pygments" },
     { name = "pytz" },
     { name = "requests-oauthlib" },
     { name = "werkzeug" },
@@ -534,6 +535,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pygments", specifier = ">=2.19.0" },
     { name = "pytz", specifier = ">=2025.1" },
     { name = "requests-oauthlib", specifier = ">=2.0.0" },
     { name = "werkzeug", specifier = ">=3.1.3" },

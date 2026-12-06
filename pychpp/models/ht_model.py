@@ -1,18 +1,40 @@
 """Base classes and metaclass used to build the pychpp models."""
 
 import pathlib
-from copy import copy
+import sys
+from copy import copy, deepcopy
 from typing import Optional, Type, Dict, Any
 import xml.etree.ElementTree as ElementTree
 from datetime import datetime, date
 from types import UnionType
 from typing import get_type_hints, get_origin, Union, get_args
 
+from pygments import format as pygments_format
+from pygments import highlight
+from pygments.formatters import NullFormatter, Terminal256Formatter
+from pygments.lexers import XmlLexer
+from pygments.style import Style
+from pygments.token import Comment, Keyword, Name, Operator, String, Text
+
 import pychpp.chpp as _chpp
 from pychpp.models.ht_version import HTVersionConstraint, HTVersion
 from pychpp.models.ht_xml import HTXml
 from pychpp.models.ht_field import HTBaseField, HTField, HTAliasField, HTProxyField
 from pychpp.models.ht_init_var import HTInitVar
+
+
+class _HTTreeStyle(Style):
+    """Pygments style for `HTModel.show_tree`: one fixed color per element kind."""
+
+    styles = {
+        Text: '',
+        Comment: 'ansibrightblack',
+        Operator: 'ansibrightblack',
+        Name.Class: 'bold ansicyan',
+        Name.Variable: 'ansicyan',
+        Keyword.Type: 'ansimagenta',
+        String: 'ansigreen',
+    }
 
 
 class MetaHTModel(type):
@@ -347,6 +369,109 @@ class HTModel(metaclass=MetaHTModel):
             elif isinstance(field, HTAliasField):
                 field: HTAliasField
                 setattr(self, field_name, getattr(self, field.target))
+
+    def show_xml(self, color: Optional[bool] = None):
+        """Print the underlying xml data, pretty-printed and syntax highlighted.
+
+        The xml data is indented and highlighted with pygments before being printed
+        to stdout.
+
+        Args:
+            color: Whether to emit ANSI colors. If `None` (the default), colors are
+                emitted only when stdout is a terminal.
+
+        """
+        data = deepcopy(self._data)
+        ElementTree.indent(data)
+        xml_string = HTXml.to_string(data)
+
+        if color is None:
+            color = sys.stdout.isatty()
+
+        formatter = Terminal256Formatter() if color else NullFormatter()
+        print(highlight(xml_string, XmlLexer(), formatter), end='')
+
+    def show_tree(self, max_depth: int = 5, color: Optional[bool] = None):
+        """Print the tree of the model attributes and their values.
+
+        Args:
+            max_depth: Maximum depth of the displayed tree, the root being depth 0
+                (default 5). Deeper nodes are replaced by '...'.
+            color: Whether to emit ANSI colors. If `None` (the default), colors are
+                emitted only when stdout is a terminal.
+
+        """
+        if color is None:
+            color = sys.stdout.isatty()
+
+        formatter = (Terminal256Formatter(style=_HTTreeStyle) if color
+                     else NullFormatter())
+
+        def _type_str(typehint) -> str:
+            origin = get_origin(typehint)
+            if origin in (Union, UnionType):
+                args = [a for a in get_args(typehint) if a is not type(None)]
+                inner = ' | '.join(_type_str(a) for a in args)
+                return f"Optional[{inner}]" if type(None) in get_args(typehint) else inner
+            if origin is list:
+                return f"List[{_type_str(get_args(typehint)[0])}]"
+            if isinstance(typehint, type):
+                return typehint.__name__
+            return str(typehint)
+
+        def _trunc(text: str, limit: int = 80) -> str:
+            return text if len(text) <= limit else text[:limit - 3] + '...'
+
+        lines = [[(Name.Class, self.__class__.__name__)]]
+
+        def _walk(obj: 'HTModel', prefix: str, depth: int, seen: set):
+            fields = list(obj._ht_fields.items())
+            for index, (name, _) in enumerate(fields):
+                last = index == len(fields) - 1
+                connector = '└── ' if last else '├── '
+                child_prefix = prefix + ('    ' if last else '│   ')
+                value = getattr(obj, name, None)
+                type_str = _type_str(get_type_hints(obj.__class__).get(name))
+                head = [(Comment, prefix + connector), (Name.Variable, name),
+                        (Operator, ': '), (Keyword.Type, type_str)]
+
+                if isinstance(value, HTModel):
+                    if depth >= max_depth or id(value) in seen:
+                        lines.append(head + [(Operator, ' = '), (Comment, '...')])
+                    else:
+                        lines.append(head)
+                        _walk(value, child_prefix, depth + 1, seen | {id(value)})
+
+                elif isinstance(value, list):
+                    item_type = obj.get_item_type(name)
+                    if isinstance(item_type, type) and issubclass(item_type, HTModel):
+                        lines.append(head + [(Text, f' ({len(value)} items)')])
+                        if depth < max_depth:
+                            for j, item in enumerate(value):
+                                last_item = j == len(value) - 1
+                                conn = '└── ' if last_item else '├── '
+                                item_prefix = child_prefix + ('    ' if last_item else '│   ')
+                                if id(item) in seen:
+                                    lines.append([(Comment, f'{child_prefix}{conn}[{j}]: ...')])
+                                else:
+                                    lines.append([(Comment, f'{child_prefix}{conn}[{j}]: '),
+                                                  (Keyword.Type, item.__class__.__name__)])
+                                    _walk(item, item_prefix, depth + 1, seen | {id(item)})
+                        else:
+                            lines.append([(Comment, f'{child_prefix}└── ...')])
+                    else:
+                        lines.append(head + [(Operator, ' = '),
+                                             (String, _trunc(repr(value)))])
+
+                else:
+                    lines.append(head + [(Operator, ' = '),
+                                         (String, _trunc(repr(value)))])
+
+        _walk(self, '', 1, {id(self)})
+
+        for tokens in lines:
+            rendered = pygments_format(tokens, formatter)
+            sys.stdout.write(rendered if rendered.endswith('\n') else rendered + '\n')
 
     def _save_as_xml(self, path: Optional[pathlib.Path] = None, filename: Optional[str] = None):
         """Save the fetched xml data to a file.

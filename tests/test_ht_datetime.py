@@ -31,3 +31,8 @@ def test_use_ht_datetime():
     assert (ht_d.season, ht_d.week, ht_d.weekday) == (76, 1, 1)
     ht_d.timezone = "America/Bahia"
     assert (ht_d.season, ht_d.week, ht_d.weekday) == (75, 16, 7)
+
+
+def test_ht_datetime_repr():
+    ht_d = HTDatetime.from_calendar(2021, 12, 20, 5, 6, 0)
+    assert repr(ht_d) == '<HTDatetime object - 2021-12-20 05:06:00 CET+0100 (S80, W2, D1)>'
