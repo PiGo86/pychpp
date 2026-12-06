@@ -38,3 +38,31 @@ through the `xml_*()` methods of the `CHPP` instance:
 
 See the [CHPP client API reference](../api/chpp.md) for the full list of
 `xml_*()` methods and their parameters.
+
+## Inspecting objects
+
+Any model can display its underlying XML data or its attribute tree:
+
+```python
+>>> team = chpp.team(1165592)
+>>> team.show_xml()   # pretty-printed, syntax-highlighted XML data
+>>> team.show_tree()  # attribute tree with types and values
+```
+
+Example `show_tree()` output (truncated):
+
+```text
+HTTeam
+├── id: int = 1165592
+├── name: str = 'Les Poitevins de La Chapelle'
+├── arena: HTTeamArena
+│   ├── id: int = 1162154
+│   └── name: str = 'Stade de La Chapelle'
+└── ...
+```
+
+Both methods print to stdout and emit ANSI colors only when stdout is a
+terminal; pass `color=True` to force colors (e.g. in an IDE run console or
+when the output is piped) or `color=False` to disable them. `show_tree()`
+also accepts `max_depth` (default: 5) to limit the depth of the displayed
+tree.
